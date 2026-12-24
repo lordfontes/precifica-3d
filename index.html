@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#152c25">
+<title>Precifica 3D</title>
+<link rel="icon" href="./icon.svg">
+<link rel="manifest" href="./app.webmanifest">
+<link rel="stylesheet" href="./style.css">
+<script type="module" src="./app.mjs"></script>
+</head>
+<body>
+<header class="top"><div class="shell bar"><a href="./" class="brand"><img src="./icon.svg" alt=""> Precifica 3D</a><div class="actions"><button id="install" hidden>Instalar app</button><button id="cloud" hidden>Minha conta</button></div></div></header>
+<main class="shell">
+  <div class="intro"><h1>Precifique suas<br>impressões 3D.</h1><p>Calcule o custo real de cada peça e defina seu preço de venda com a margem que você precisa.</p></div>
+  <div class="layout">
+    <form id="quote" novalidate>
+      <section class="card project"><h2>Seu orçamento</h2><div id="project" class="fields"></div></section>
+      <div id="groups"></div>
+      <div class="form-foot"><span id="local-status">Os dados ficam neste dispositivo.</span><button type="button" id="reset">Restaurar exemplo</button></div>
+    </form>
+    <aside class="summary" aria-label="Resumo do orçamento">
+      <section class="price card"><p>Preço sugerido por peça</p><output id="price" for="name quantity">—</output><div class="total"><span>Total do lote</span><strong id="total">—</strong></div></section>
+      <section class="card detail"><h2>Composição do preço</h2><p id="error" role="status" hidden></p><dl id="metrics"><div><dt>Custo por peça</dt><dd id="cost"></dd></div><div><dt>Preço de equilíbrio</dt><dd id="minimum"></dd></div><div><dt>Lucro por peça</dt><dd id="profit"></dd></div></dl><details><summary>Ver custos detalhados</summary><dl id="breakdown"></dl></details></section>
+    </aside>
+  </div>
+</main>
+<dialog id="account"><h2>Sincronizar orçamento</h2><p>Use a mesma conta no computador e no celular. Você escolhe quando salvar ou carregar o orçamento.</p>
+<form id="signin"><label>E-mail<input type="email" id="email" autocomplete="email" required></label><label>Senha<input type="password" id="password" autocomplete="current-password" minlength="6" required></label><div class="actions"><button type="submit">Entrar</button><button type="submit" value="register">Criar conta</button></div></form>
+<div id="signed" hidden><p id="identity"></p><div class="actions"><button id="upload">Salvar na nuvem</button><button id="download">Carregar da nuvem</button><button id="signout">Sair</button></div></div><p id="cloud-status" role="status"></p><button id="close-account">Fechar</button></dialog>
+</body>
+</html>
