@@ -1,5 +1,6 @@
-import {calculate, defaults, groups} from './pricing.mjs';
-import {firebaseConfig} from './firebase-config.mjs?v=2';
+import {calculate, defaults, groups} from './pricing.mjs?v=3';
+import {firebaseConfig} from './firebase-config.mjs?v=3';
+import {createCatalog} from './catalog.mjs?v=3';
 
 const get = id => document.getElementById(id);
 const make = tag => document.createElement(tag);
@@ -7,6 +8,7 @@ const currency = new Intl.NumberFormat('pt-BR', {style:'currency', currency:'BRL
 const storageKey = 'precifica-3d.quote.v1';
 const form = get('quote');
 const fields = new Map();
+let filamentInputs = [];
 
 function addField(parent, [key, caption, unit, initial]) {
   const label = make('label');
@@ -46,18 +48,86 @@ groups.forEach(([title, entries], index) => {
   grid.className = 'fields';
   entries.forEach(entry => addField(grid, entry));
   section.append(summary, grid);
+  if (index === 0) {
+    const actions = make('div');
+    actions.className = 'actions material-actions';
+    const add = make('button');
+    add.type = 'button';
+    add.textContent = 'Adicionar filamento';
+    add.onclick = () => { addFilament(); update(); };
+    const energy = make('button');
+    energy.type = 'button';
+    energy.textContent = 'Usar tarifa de Indaiatuba';
+    energy.onclick = () => applyParameters({energy:0.75882});
+    actions.append(add, energy);
+    const note = make('p');
+    note.className = 'tariff-note';
+    note.textContent = 'Indaiatuba · CPFL Piratininga B1 · R$ 0,75882/kWh (TE + TUSD desde 23/10/2026, sem tributos e bandeira).';
+    const rows = make('div');
+    rows.id = 'filament-rows';
+    section.append(actions, note, rows);
+  }
   get('groups').append(section);
 });
 
+function addFilament({name = '', grams = 0, rate = 0} = {}) {
+  const row = make('div');
+  row.className = 'fields filament-row';
+  function input(caption, value, numeric) {
+    const label = make('label');
+    label.textContent = caption;
+    const field = make('input');
+    field.type = numeric ? 'number' : 'text';
+    field.value = value ?? '';
+    if (numeric) {
+      field.min = '0';
+      field.step = 'any';
+      field.inputMode = 'decimal';
+    } else field.maxLength = 120;
+    label.append(field);
+    row.append(label);
+    return field;
+  }
+  const entry = {
+    name:input('Identificação do filamento', name, false),
+    grams:input('Consumo por peça (g)', grams, true),
+    rate:input('Preço do quilo (R$)', rate, true)
+  };
+  const remove = make('button');
+  remove.type = 'button';
+  remove.textContent = 'Remover filamento';
+  remove.onclick = () => {
+    filamentInputs = filamentInputs.filter(item => item !== entry);
+    row.remove();
+    update();
+  };
+  row.append(remove);
+  filamentInputs.push(entry);
+  get('filament-rows').append(row);
+}
+
+function applyParameters(values) {
+  for (const [key, value] of Object.entries(values)) fields.get(key).value = value;
+  update();
+}
+
 function fill(data) {
+  filamentInputs = [];
+  get('filament-rows').replaceChildren();
+  for (const filament of data.filaments ?? []) addFilament(filament);
   for (const [key, field] of fields) field.value = data[key] ?? '';
   update();
 }
 
 function parameters() {
-  return Object.fromEntries(Array.from(fields, ([key, field]) => [
-    key, field.type === 'number' ? field.valueAsNumber : field.value.trim()
-  ]));
+  return {
+    ...Object.fromEntries(Array.from(fields, ([key, field]) => [
+      key, field.type === 'number' ? field.valueAsNumber : field.value.trim()
+    ])),
+    filaments: filamentInputs.map(({name, grams, rate}) => ({
+      name:name.value.trim(), grams:grams.valueAsNumber, rate:rate.valueAsNumber
+    }))
+  };
 }
 
 function update() {
@@ -107,7 +177,20 @@ window.addEventListener('beforeinstallprompt', event => {
   };
 });
 
+let catalogUi;
 if (firebaseConfig) {
+  get('catalog').hidden = false;
+  catalogUi = createCatalog({
+    button: get('catalog'),
+    apply: applyParameters,
+    addMaterial(name, rate) {
+      addFilament({name,rate});
+      update();
+      get('filament-rows').closest('details').open = true;
+      filamentInputs.at(-1).grams.focus();
+    },
+    openAccount() { get('cloud').click(); }
+  });
   get('cloud').hidden = false;
   get('close-account').onclick = () => get('account').close();
   let connection;
@@ -135,6 +218,8 @@ async function connectCloud() {
   const document = uid => store.doc(db, 'users', uid, 'quotes', 'current');
   authSdk.onAuthStateChanged(auth, user => {
     signin.hidden = Boolean(user);
+    get('google-signin').hidden = Boolean(user);
+    catalogUi.setSession(user, store, db);
     signed.hidden = !user;
     get('identity').textContent = user?.email ?? '';
     if (user) get('password').value = '';
@@ -155,6 +240,10 @@ async function connectCloud() {
       buttons.forEach(button => {button.disabled = false;});
     }
   }
+  get('google-signin').onclick = () => action(async () => {
+    await authSdk.signInWithPopup(auth, new authSdk.GoogleAuthProvider());
+    return 'Conta Google conectada.';
+  });
   signin.onsubmit = event => {
     event.preventDefault();
     const register = event.submitter?.value === 'register';

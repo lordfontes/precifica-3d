@@ -1,9 +1,54 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+    function text(value) {
+      return value is string && value.size() > 0 && value.size() <= 120;
+    }
+    function amount(value) {
+      return value is number && value >= 0 && value <= 1000000000;
+    }
+    function payload() {
+      return isOwner(request.resource.data.owner)
+        && request.resource.data.keys().hasOnly(['data', 'owner', 'updatedAt'])
+        && request.resource.data.updatedAt == request.time;
+    }
+    function sharedData(kind, data) {
+      return (kind == 'filaments' && data.keys().hasOnly(['type', 'color', 'brand', 'spool'])
+        && text(data.type) && text(data.color) && text(data.brand) && amount(data.spool))
+        || (kind == 'machines' && data.keys().hasOnly(['name', 'machine', 'residual', 'lifetime', 'power', 'maintenance'])
+          && text(data.name) && amount(data.machine) && amount(data.residual) && data.residual <= data.machine
+          && amount(data.lifetime) && data.lifetime > 0 && amount(data.power) && amount(data.maintenance));
+    }
+    function privateData(kind, data) {
+      return (kind == 'labor' && data.keys().hasOnly(['name', 'labor', 'model', 'setup', 'operator', 'finish'])
+        && text(data.name) && amount(data.labor) && amount(data.model) && amount(data.setup)
+        && amount(data.operator) && amount(data.finish))
+        || (kind == 'platforms' && data.keys().hasOnly(['name', 'offer', 'market', 'platformUnitFee', 'platformOrderFee'])
+          && text(data.name) && data.offer is string && data.offer.size() <= 120
+          && amount(data.market) && data.market < 100 && amount(data.platformUnitFee) && amount(data.platformOrderFee))
+        || (kind == 'packaging' && data.keys().hasOnly(['name', 'pack']) && text(data.name) && amount(data.pack))
+        || (kind == 'energy' && data.keys().hasOnly(['name', 'energy']) && text(data.name) && amount(data.energy))
+        || (kind == 'shipping' && data.keys().hasOnly(['name', 'freight']) && text(data.name) && amount(data.freight));
+    }
+    match /sharedCatalog/{kind}/items/{id} {
+      allow read: if signedIn() && kind in ['filaments', 'machines'];
+      allow create: if signedIn() && payload() && sharedData(kind, request.resource.data.data);
+      allow update: if isOwner(resource.data.owner) && payload() && sharedData(kind, request.resource.data.data);
+      allow delete: if isOwner(resource.data.owner);
+    }
+    match /users/{uid}/catalog/{kind}/items/{id} {
+      allow read, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid) && payload() && privateData(kind, request.resource.data.data);
+    }
     match /users/{uid}/quotes/current {
-      allow get: if request.auth != null && request.auth.uid == uid;
-      allow create, update: if request.auth != null && request.auth.uid == uid
+      allow get: if isOwner(uid);
+      allow create, update: if isOwner(uid)
         && request.resource.data.keys().hasOnly(['data', 'updatedAt'])
         && request.resource.data.data is map
         && request.resource.data.updatedAt == request.time;
