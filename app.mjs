@@ -1,6 +1,6 @@
-import {calculate, defaults, groups} from './pricing.mjs?v=3';
-import {firebaseConfig} from './firebase-config.mjs?v=3';
-import {createCatalog} from './catalog.mjs?v=3';
+import {calculate, defaults, groups} from './pricing.mjs?v=4';
+import {firebaseConfig} from './firebase-config.mjs?v=4';
+import {createCatalog} from './catalog.mjs?v=4';
 
 const get = id => document.getElementById(id);
 const make = tag => document.createElement(tag);
@@ -9,6 +9,85 @@ const storageKey = 'precifica-3d.quote.v1';
 const form = get('quote');
 const fields = new Map();
 let filamentInputs = [];
+let chosen = {};
+const pickerFields = [
+  [['filaments','Filamento principal'],['energy','Tarifa de energia']],
+  [['machines','Máquina']],
+  [['labor','Mão de obra']],
+  [['platforms','Plataforma de venda'],['packaging','Embalagem'],['shipping','Envio']]
+];
+const pickers = new Map();
+const catalogOptions = new Map();
+const catalogRequests = new Map();
+let catalogUser = null;
+
+function refreshPicker(picker) {
+  const {kind, select, current} = picker;
+  const options = catalogOptions.get(kind);
+  const selected = current();
+  select.replaceChildren(new Option('Preenchimento manual', ''));
+  for (const item of options ?? []) select.add(new Option(item.label, item.id));
+  if (selected && !Array.from(select.options).some(option => option.value === selected.id)) {
+    select.add(new Option(selected.label + ' (valores no orçamento)', selected.id));
+  }
+  if (options === undefined || options === null || !options.length) {
+    const message = !catalogUser ? 'Entre para escolher um cadastro'
+      : options === undefined ? 'Carregando cadastros…'
+      : options === null ? 'Cadastros indisponíveis'
+      : 'Nenhum item cadastrado';
+    const unavailable = new Option(message,'unavailable');
+    unavailable.disabled = true;
+    select.add(unavailable);
+  }
+  select.value = selected?.id ?? (options?.length ? '' : 'unavailable');
+}
+
+function quotePicker(kind, caption, current, selectItem) {
+  const label = make('label');
+  label.className = 'quote-picker';
+  label.textContent = caption;
+  const select = make('select');
+  const picker = {kind,select,current};
+  select.onchange = () => {
+    const item = catalogOptions.get(kind)?.find(option => option.id === select.value);
+    if (item || !select.value) selectItem(item);
+  };
+  label.append(select);
+  refreshPicker(picker);
+  return picker;
+}
+
+function renderPickers(kind) {
+  if (pickers.has(kind)) refreshPicker(pickers.get(kind));
+  if (kind === 'filaments') {
+    for (const entry of filamentInputs) if (entry.picker) refreshPicker(entry.picker);
+  }
+}
+
+async function loadOptions(kind) {
+  const user = catalogUser;
+  const request = Symbol();
+  catalogRequests.set(kind, request);
+  try {
+    const options = user ? await catalogUi.options(kind) : [];
+    if (catalogRequests.get(kind) === request) catalogOptions.set(kind, options);
+  } catch (error) {
+    if (catalogRequests.get(kind) === request) catalogOptions.set(kind, null);
+    console.error(error);
+  }
+  if (catalogRequests.get(kind) === request) renderPickers(kind);
+}
+
+function useCatalogItem(kind, item) {
+  if (item) {
+    chosen[kind] = {id:item.id, label:item.label};
+    applyParameters(item.values);
+  } else {
+    delete chosen[kind];
+    update();
+  }
+  renderPickers(kind);
+}
 
 function addField(parent, [key, caption, unit, initial]) {
   const label = make('label');
@@ -47,7 +126,18 @@ groups.forEach(([title, entries], index) => {
   const grid = make('div');
   grid.className = 'fields';
   entries.forEach(entry => addField(grid, entry));
-  section.append(summary, grid);
+  section.append(summary);
+  if (firebaseConfig) {
+    const selectors = make('div');
+    selectors.className = 'fields quote-selectors';
+    for (const [kind,label] of pickerFields[index]) {
+      const picker = quotePicker(kind,label,() => chosen[kind],item => useCatalogItem(kind,item));
+      pickers.set(kind,picker);
+      selectors.append(picker.select.parentElement);
+    }
+    section.append(selectors);
+  }
+  section.append(grid);
   if (index === 0) {
     const actions = make('div');
     actions.className = 'actions material-actions';
@@ -58,7 +148,11 @@ groups.forEach(([title, entries], index) => {
     const energy = make('button');
     energy.type = 'button';
     energy.textContent = 'Usar tarifa de Indaiatuba';
-    energy.onclick = () => applyParameters({energy:0.75882});
+    energy.onclick = () => {
+      delete chosen.energy;
+      applyParameters({energy:0.75882});
+      renderPickers('energy');
+    };
     actions.append(add, energy);
     const note = make('p');
     note.className = 'tariff-note';
@@ -70,7 +164,7 @@ groups.forEach(([title, entries], index) => {
   get('groups').append(section);
 });
 
-function addFilament({name = '', grams = 0, rate = 0} = {}) {
+function addFilament({name = '', grams = 0, rate = 0, source} = {}) {
   const row = make('div');
   row.className = 'fields filament-row';
   function input(caption, value, numeric) {
@@ -91,8 +185,21 @@ function addFilament({name = '', grams = 0, rate = 0} = {}) {
   const entry = {
     name:input('Identificação do filamento', name, false),
     grams:input('Consumo por peça (g)', grams, true),
-    rate:input('Preço do quilo (R$)', rate, true)
+    rate:input('Preço do quilo (R$)', rate, true),
+    source
   };
+  if (firebaseConfig) {
+    entry.picker = quotePicker('filaments','Filamento cadastrado',() => entry.source,item => {
+      entry.source = item ? {id:item.id, label:item.label} : undefined;
+      if (item) {
+        entry.name.value = item.label;
+        entry.rate.value = item.values.spool;
+      }
+      update();
+      refreshPicker(entry.picker);
+    });
+    row.prepend(entry.picker.select.parentElement);
+  }
   const remove = make('button');
   remove.type = 'button';
   remove.textContent = 'Remover filamento';
@@ -112,10 +219,12 @@ function applyParameters(values) {
 }
 
 function fill(data) {
+  chosen = {...data.catalogSelections};
   filamentInputs = [];
   get('filament-rows').replaceChildren();
   for (const filament of data.filaments ?? []) addFilament(filament);
   for (const [key, field] of fields) field.value = data[key] ?? '';
+  for (const kind of pickers.keys()) renderPickers(kind);
   update();
 }
 
@@ -124,8 +233,10 @@ function parameters() {
     ...Object.fromEntries(Array.from(fields, ([key, field]) => [
       key, field.type === 'number' ? field.valueAsNumber : field.value.trim()
     ])),
-    filaments: filamentInputs.map(({name, grams, rate}) => ({
-      name:name.value.trim(), grams:grams.valueAsNumber, rate:rate.valueAsNumber
+    catalogSelections: chosen,
+    filaments: filamentInputs.map(({name, grams, rate, source}) => ({
+      name:name.value.trim(), grams:grams.valueAsNumber, rate:rate.valueAsNumber,
+      ...(source ? {source} : {})
     }))
   };
 }
@@ -161,7 +272,9 @@ function update() {
 let saved;
 try { saved = JSON.parse(localStorage.getItem(storageKey)); } catch {}
 fill({...defaults, ...saved});
-form.addEventListener('input', update);
+form.addEventListener('input', event => {
+  if (event.target.tagName !== 'SELECT') update();
+});
 form.addEventListener('submit', event => event.preventDefault());
 get('reset').onclick = () => {
   if (window.confirm('Substituir os valores deste dispositivo pelo exemplo?')) fill(defaults);
@@ -182,9 +295,10 @@ if (firebaseConfig) {
   get('catalog').hidden = false;
   catalogUi = createCatalog({
     button: get('catalog'),
-    apply: applyParameters,
-    addMaterial(name, rate) {
-      addFilament({name,rate});
+    apply: useCatalogItem,
+    onChange: loadOptions,
+    addMaterial(item) {
+      addFilament({name:item.label,rate:item.values.spool,source:{id:item.id,label:item.label}});
       update();
       get('filament-rows').closest('details').open = true;
       filamentInputs.at(-1).grams.focus();
@@ -194,14 +308,18 @@ if (firebaseConfig) {
   get('cloud').hidden = false;
   get('close-account').onclick = () => get('account').close();
   let connection;
-  get('cloud').onclick = () => {
-    get('account').showModal();
+  const ensureConnection = () => {
     connection ??= connectCloud().catch(error => {
       get('cloud-status').textContent = 'Não foi possível iniciar o Firebase. Verifique a configuração e a conexão.';
       console.error(error);
       connection = undefined;
     });
   };
+  get('cloud').onclick = () => {
+    get('account').showModal();
+    ensureConnection();
+  };
+  ensureConnection();
 }
 
 async function connectCloud() {
@@ -220,6 +338,12 @@ async function connectCloud() {
     signin.hidden = Boolean(user);
     get('google-signin').hidden = Boolean(user);
     catalogUi.setSession(user, store, db);
+    catalogUser = user;
+    catalogOptions.clear();
+    for (const kind of pickers.keys()) {
+      renderPickers(kind);
+      void loadOptions(kind);
+    }
     signed.hidden = !user;
     get('identity').textContent = user?.email ?? '';
     if (user) get('password').value = '';

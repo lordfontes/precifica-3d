@@ -57,7 +57,14 @@ function rowTitle(section, row) {
   return row.offer ? row.name + ' · ' + row.offer : row.name;
 }
 
-export function createCatalog({button, apply, addMaterial, openAccount}) {
+function quoteOption(section, row) {
+  const values = Object.fromEntries(section.fields
+    .filter(([,,type]) => ['number','positive','percent'].includes(type))
+    .map(([key]) => [key,row[key]]));
+  return {id:row.id, label:rowTitle(section,row), values};
+}
+
+export function createCatalog({button, apply, addMaterial, openAccount, onChange}) {
   let user, store, db;
   let revision = 0;
   let displayed = catalog[0];
@@ -85,6 +92,12 @@ export function createCatalog({button, apply, addMaterial, openAccount}) {
     return section.shared
       ? store.collection(db, 'sharedCatalog', section.id, 'items')
       : store.collection(db, 'users', uid, 'catalog', section.id, 'items');
+  }
+
+  async function records(section, account) {
+    const snapshot = await store.getDocsFromServer(collection(section, account.uid));
+    return snapshot.docs.map(item => ({...item.data().data, id:item.id, owner:item.data().owner}))
+      .sort((left,right) => rowTitle(section,left).localeCompare(rowTitle(section,right),'pt-BR'));
   }
 
   async function render(section, editing) {
@@ -177,6 +190,7 @@ export function createCatalog({button, apply, addMaterial, openAccount}) {
         const payload = {data, updatedAt:store.serverTimestamp(), owner:account.uid};
         if (editing) await store.updateDoc(store.doc(ref, editing.id), payload);
         else await store.addDoc(ref, payload);
+        onChange?.(section.id);
         if (current === revision) {
           void render(section);
           status.textContent = 'Cadastro salvo.';
@@ -190,12 +204,10 @@ export function createCatalog({button, apply, addMaterial, openAccount}) {
     };
 
     try {
-      const snapshot = await store.getDocsFromServer(collection(section, account.uid));
+      const items = await records(section, account);
       if (current !== revision) return;
-      if (snapshot.empty) list.append(el('p','Nenhum item cadastrado.'));
-      const records = snapshot.docs.map(item => ({...item.data().data, id:item.id, owner:item.data().owner}));
-      records.sort((left,right) => rowTitle(section,left).localeCompare(rowTitle(section,right),'pt-BR'));
-      for (const row of records) {
+      if (!items.length) list.append(el('p','Nenhum item cadastrado.'));
+      for (const row of items) {
         const card = el('article');
         card.className = 'catalog-row';
         card.append(el('strong', rowTitle(section, row)));
@@ -206,8 +218,7 @@ export function createCatalog({button, apply, addMaterial, openAccount}) {
         actions.className = 'actions';
         const use = el('button','Usar no orçamento');
         use.onclick = () => {
-          apply(Object.fromEntries(section.fields.filter(([,,type]) =>
-            ['number','positive','percent'].includes(type)).map(([key]) => [key,row[key]])));
+          apply(section.id, quoteOption(section,row));
           dialog.close();
         };
         actions.append(use);
@@ -216,7 +227,7 @@ export function createCatalog({button, apply, addMaterial, openAccount}) {
           const extra = el('button','Adicionar como outro filamento');
           extra.onclick = () => {
             dialog.close();
-            addMaterial(rowTitle(section,row),row.spool);
+            addMaterial(quoteOption(section,row));
           };
           actions.append(extra);
         }
@@ -234,6 +245,7 @@ export function createCatalog({button, apply, addMaterial, openAccount}) {
             remove.disabled = true;
             try {
               await store.deleteDoc(store.doc(collection(section,account.uid),row.id));
+              onChange?.(section.id);
               if (current === revision) await render(section);
             } catch (error) {
               if (current === revision) status.textContent = 'Não foi possível excluir o cadastro.';
@@ -258,6 +270,11 @@ export function createCatalog({button, apply, addMaterial, openAccount}) {
     void render(displayed);
   };
   return {
+    async options(kind) {
+      if (!user) return [];
+      const section = catalog.find(item => item.id === kind);
+      return (await records(section,user)).map(row => quoteOption(section,row));
+    },
     setSession(account, sdk, database) {
       user = account;
       store = sdk;
