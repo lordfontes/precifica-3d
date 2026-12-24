@@ -61,7 +61,8 @@ function quoteOption(section, row) {
   const values = Object.fromEntries(section.fields
     .filter(([,,type]) => ['number','positive','percent'].includes(type))
     .map(([key]) => [key,row[key]]));
-  return {id:row.id, label:rowTitle(section,row), values};
+  const material = section.id === 'filaments' ? {type:row.type,color:row.color,brand:row.brand} : undefined;
+  return {id:row.id, label:rowTitle(section,row), values, ...(material ? {material} : {})};
 }
 
 export function createCatalog({button, apply, addMaterial, openAccount, onChange}) {

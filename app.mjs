@@ -1,6 +1,7 @@
-import {calculate, defaults, groups} from './pricing.mjs?v=4';
-import {firebaseConfig} from './firebase-config.mjs?v=4';
-import {createCatalog} from './catalog.mjs?v=4';
+import {calculate, defaults, groups} from './pricing.mjs?v=5';
+import {firebaseConfig} from './firebase-config.mjs?v=5';
+import {createCatalog} from './catalog.mjs?v=5';
+import {createHistory} from './history.mjs?v=5';
 
 const get = id => document.getElementById(id);
 const make = tag => document.createElement(tag);
@@ -11,7 +12,7 @@ const fields = new Map();
 let filamentInputs = [];
 let chosen = {};
 const pickerFields = [
-  [['filaments','Filamento principal'],['energy','Tarifa de energia']],
+  [['energy','Tarifa de energia']],
   [['machines','Máquina']],
   [['labor','Mão de obra']],
   [['platforms','Plataforma de venda'],['packaging','Embalagem'],['shipping','Envio']]
@@ -20,6 +21,30 @@ const pickers = new Map();
 const catalogOptions = new Map();
 const catalogRequests = new Map();
 let catalogUser = null;
+let historyUi;
+let primaryMaterial;
+const materialColumns = ['Filamento','Tipo','Cor','Marca','Gramas por peça','R$/kg','Custo por peça','Ações'];
+
+function itemSource(item) {
+  return {id:item.id,label:item.label,...(item.material ? {material:item.material} : {})};
+}
+
+function materialCell(row, column, child) {
+  const cell = make('td');
+  cell.dataset.label = materialColumns[column];
+  if (child) cell.append(child);
+  row.append(cell);
+  return cell;
+}
+
+function updateMaterialCells(entry, source) {
+  const fromCatalog = catalogOptions.get('filaments')?.find(item => item.id === source?.id);
+  const material = source?.material ?? fromCatalog?.material;
+  for (const [key,cell] of Object.entries(entry.details)) cell.textContent = material?.[key] ?? '—';
+  const grams = entry.grams.valueAsNumber;
+  const rate = entry.rate.valueAsNumber;
+  entry.cost.textContent = Number.isFinite(grams * rate) ? currency.format(grams * rate / 1000) : '—';
+}
 
 function refreshPicker(picker) {
   const {kind, select, current} = picker;
@@ -60,7 +85,9 @@ function quotePicker(kind, caption, current, selectItem) {
 function renderPickers(kind) {
   if (pickers.has(kind)) refreshPicker(pickers.get(kind));
   if (kind === 'filaments') {
-    for (const entry of filamentInputs) if (entry.picker) refreshPicker(entry.picker);
+    for (const entry of [primaryMaterial, ...filamentInputs]) {
+      if (entry?.picker) refreshPicker(entry.picker);
+    }
   }
 }
 
@@ -70,7 +97,13 @@ async function loadOptions(kind) {
   catalogRequests.set(kind, request);
   try {
     const options = user ? await catalogUi.options(kind) : [];
-    if (catalogRequests.get(kind) === request) catalogOptions.set(kind, options);
+    if (catalogRequests.get(kind) === request) {
+      catalogOptions.set(kind, options);
+      if (kind === 'filaments') {
+        updateMaterialCells(primaryMaterial,chosen.filaments);
+        for (const entry of filamentInputs) updateMaterialCells(entry,entry.source);
+      }
+    }
   } catch (error) {
     if (catalogRequests.get(kind) === request) catalogOptions.set(kind, null);
     console.error(error);
@@ -80,7 +113,7 @@ async function loadOptions(kind) {
 
 function useCatalogItem(kind, item) {
   if (item) {
-    chosen[kind] = {id:item.id, label:item.label};
+    chosen[kind] = itemSource(item);
     applyParameters(item.values);
   } else {
     delete chosen[kind];
@@ -125,7 +158,7 @@ groups.forEach(([title, entries], index) => {
   summary.textContent = title;
   const grid = make('div');
   grid.className = 'fields';
-  entries.forEach(entry => addField(grid, entry));
+  entries.filter(([key]) => key !== 'weight' && key !== 'spool').forEach(entry => addField(grid, entry));
   section.append(summary);
   if (firebaseConfig) {
     const selectors = make('div');
@@ -157,20 +190,39 @@ groups.forEach(([title, entries], index) => {
     const note = make('p');
     note.className = 'tariff-note';
     note.textContent = 'Indaiatuba · CPFL Piratininga B1 · R$ 0,75882/kWh (TE + TUSD desde 23/10/2026, sem tributos e bandeira).';
-    const rows = make('div');
+    const table = make('table');
+    table.className = 'materials';
+    table.setAttribute('aria-label','Filamentos por peça');
+    const top = table.createTHead().insertRow();
+    for (const caption of materialColumns) {
+      const header = make('th');
+      header.scope = 'col';
+      header.textContent = caption;
+      top.append(header);
+    }
+    const mainRows = table.createTBody();
+    mainRows.className = 'primary-rows';
+    const rows = table.createTBody();
     rows.id = 'filament-rows';
-    section.append(actions, note, rows);
+    const tableBox = make('div');
+    tableBox.className = 'material-table';
+    tableBox.append(table);
+    section.append(tableBox, actions, note);
+    primaryMaterial = addFilament({},mainRows,true);
+    fields.set('weight',primaryMaterial.grams);
+    fields.set('spool',primaryMaterial.rate);
+    if (primaryMaterial.picker) pickers.set('filaments',primaryMaterial.picker);
   }
   get('groups').append(section);
 });
 
-function addFilament({name = '', grams = 0, rate = 0, source} = {}) {
-  const row = make('div');
-  row.className = 'fields filament-row';
+function addFilament({name = '', grams = 0, rate = 0, source} = {},
+  body = get('filament-rows'), primary = false) {
+  const row = make('tr');
+  row.className = 'filament-row';
   function input(caption, value, numeric) {
-    const label = make('label');
-    label.textContent = caption;
     const field = make('input');
+    field.setAttribute('aria-label',caption);
     field.type = numeric ? 'number' : 'text';
     field.value = value ?? '';
     if (numeric) {
@@ -178,8 +230,6 @@ function addFilament({name = '', grams = 0, rate = 0, source} = {}) {
       field.step = 'any';
       field.inputMode = 'decimal';
     } else field.maxLength = 120;
-    label.append(field);
-    row.append(label);
     return field;
   }
   const entry = {
@@ -188,9 +238,15 @@ function addFilament({name = '', grams = 0, rate = 0, source} = {}) {
     rate:input('Preço do quilo (R$)', rate, true),
     source
   };
+  const nameCell = materialCell(row,0);
   if (firebaseConfig) {
-    entry.picker = quotePicker('filaments','Filamento cadastrado',() => entry.source,item => {
-      entry.source = item ? {id:item.id, label:item.label} : undefined;
+    const picked = () => primary ? chosen.filaments : entry.source;
+    entry.picker = quotePicker('filaments',primary ? 'Filamento principal' : 'Filamento cadastrado',picked,item => {
+      if (primary) {
+        useCatalogItem('filaments',item);
+        return;
+      }
+      entry.source = item ? itemSource(item) : undefined;
       if (item) {
         entry.name.value = item.label;
         entry.rate.value = item.values.spool;
@@ -198,19 +254,37 @@ function addFilament({name = '', grams = 0, rate = 0, source} = {}) {
       update();
       refreshPicker(entry.picker);
     });
-    row.prepend(entry.picker.select.parentElement);
+    const label = entry.picker.select.parentElement;
+    label.firstChild.remove();
+    entry.picker.select.setAttribute('aria-label',primary ? 'Filamento principal' : 'Filamento cadastrado');
+    nameCell.append(label);
   }
+  if (!primary) {
+    entry.name.placeholder = 'Nome manual';
+    nameCell.append(entry.name);
+  } else if (!firebaseConfig) {
+    nameCell.textContent = 'Principal';
+  }
+  entry.details = Object.fromEntries(['type','color','brand'].map((key,index) => [key,materialCell(row,index+1)]));
+  materialCell(row,4,entry.grams);
+  materialCell(row,5,entry.rate);
+  entry.cost = materialCell(row,6);
+  const action = materialCell(row,7);
   const remove = make('button');
   remove.type = 'button';
-  remove.textContent = 'Remover filamento';
+  remove.textContent = 'Remover';
+  remove.setAttribute('aria-label','Remover filamento');
   remove.onclick = () => {
     filamentInputs = filamentInputs.filter(item => item !== entry);
     row.remove();
     update();
   };
-  row.append(remove);
-  filamentInputs.push(entry);
-  get('filament-rows').append(row);
+  if (!primary) {
+    action.append(remove);
+    filamentInputs.push(entry);
+  }
+  body.append(row);
+  return entry;
 }
 
 function applyParameters(values) {
@@ -243,6 +317,9 @@ function parameters() {
 
 function update() {
   const values = parameters();
+  updateMaterialCells(primaryMaterial,chosen.filaments);
+  for (const entry of filamentInputs) updateMaterialCells(entry,entry.source);
+  historyUi?.draftChanged(values);
   try {
     localStorage.setItem(storageKey, JSON.stringify(values));
   } catch {
@@ -277,7 +354,9 @@ form.addEventListener('input', event => {
 });
 form.addEventListener('submit', event => event.preventDefault());
 get('reset').onclick = () => {
-  if (window.confirm('Substituir os valores deste dispositivo pelo exemplo?')) fill(defaults);
+  if (!window.confirm('Substituir os valores deste dispositivo pelo exemplo?')) return;
+  if (historyUi) historyUi.openLegacy(defaults);
+  else fill(defaults);
 };
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(console.warn);
@@ -293,12 +372,17 @@ window.addEventListener('beforeinstallprompt', event => {
 let catalogUi;
 if (firebaseConfig) {
   get('catalog').hidden = false;
+  historyUi = createHistory({
+    get, read:parameters, load:fill, validate:calculate,
+    newData:() => ({...defaults,name:''}), openAccount:() => get('cloud').click()
+  });
+  get('project-actions').hidden = false;
   catalogUi = createCatalog({
     button: get('catalog'),
     apply: useCatalogItem,
     onChange: loadOptions,
     addMaterial(item) {
-      addFilament({name:item.label,rate:item.values.spool,source:{id:item.id,label:item.label}});
+      addFilament({name:item.label,rate:item.values.spool,source:itemSource(item)});
       update();
       get('filament-rows').closest('details').open = true;
       filamentInputs.at(-1).grams.focus();
@@ -338,6 +422,7 @@ async function connectCloud() {
     signin.hidden = Boolean(user);
     get('google-signin').hidden = Boolean(user);
     catalogUi.setSession(user, store, db);
+    historyUi.setSession(user,store,db);
     catalogUser = user;
     catalogOptions.clear();
     for (const kind of pickers.keys()) {
@@ -390,7 +475,7 @@ async function connectCloud() {
       if (!snapshot.exists()) return 'Esta conta ainda não tem um orçamento salvo.';
       const data = {...defaults, ...snapshot.data().data};
       calculate(data);
-      fill(data);
+      historyUi.openLegacy(data);
       return 'Orçamento carregado.';
     });
   };

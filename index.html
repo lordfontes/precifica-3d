@@ -7,16 +7,17 @@
 <title>Precifica 3D</title>
 <link rel="icon" href="./icon.svg">
 <link rel="manifest" href="./app.webmanifest">
-<link rel="stylesheet" href="./style.css?v=4">
-<script type="module" src="./app.mjs?v=4"></script>
+<link rel="stylesheet" href="./style.css?v=5">
+<script type="module" src="./app.mjs?v=5"></script>
 </head>
 <body>
 <header class="top"><div class="shell bar"><a href="./" class="brand"><img src="./icon.svg" alt=""> Precifica 3D</a><div class="actions"><button id="install" hidden>Instalar app</button><button id="catalog" hidden>Cadastros</button><button id="cloud" hidden>Minha conta</button></div></div></header>
 <main class="shell">
-  <div class="intro"><h1>Precifique suas<br>impressões 3D.</h1><p>Calcule o custo real de cada peça e defina seu preço de venda com a margem que você precisa.</p></div>
+  <div class="intro"><div><h1>Orçamento</h1><p id="project-state">Rascunho local</p></div><div class="actions project-actions" id="project-actions" hidden><button type="button" id="history-open">Histórico</button><button type="button" id="new-project">Novo</button><button type="button" class="primary" id="save-project">Salvar orçamento</button></div></div>
+  <p id="project-status" class="project-status" role="status" hidden></p>
   <div class="layout">
     <form id="quote" novalidate>
-      <section class="card project"><h2>Seu orçamento</h2><div id="project" class="fields"></div></section>
+      <section class="card project" aria-label="Identificação do orçamento"><div id="project" class="fields"></div></section>
       <div id="groups"></div>
       <div class="form-foot"><span id="local-status">Os dados ficam neste dispositivo.</span><button type="button" id="reset">Restaurar exemplo</button></div>
     </form>
@@ -28,7 +29,14 @@
 </main>
 <dialog id="account"><h2>Sincronizar orçamento</h2><p>Use a mesma conta no computador e no celular. Você escolhe quando salvar ou carregar o orçamento.</p>
 <button id="google-signin" type="button">Entrar com Google</button><form id="signin"><label>E-mail<input type="email" id="email" autocomplete="email" required></label><label>Senha<input type="password" id="password" autocomplete="current-password" minlength="6" required></label><div class="actions"><button type="submit">Entrar</button><button type="submit" value="register">Criar conta</button></div></form>
-<div id="signed" hidden><p id="identity"></p><div class="actions"><button id="upload">Salvar na nuvem</button><button id="download">Carregar da nuvem</button><button id="signout">Sair</button></div></div><p id="cloud-status" role="status"></p><button id="close-account">Fechar</button></dialog>
+<div id="signed" hidden><p id="identity"></p><div class="actions"><button id="upload">Salvar rascunho na nuvem</button><button id="download">Carregar rascunho anterior</button><button id="signout">Sair</button></div></div><p id="cloud-status" role="status"></p><button id="close-account">Fechar</button></dialog>
+<dialog id="history" class="catalog-dialog">
+<div class="dialog-heading"><h2>Histórico de orçamentos</h2><button type="button" id="history-close">Fechar</button></div>
+<label for="history-search">Buscar por nome</label><input id="history-search" type="search" autocomplete="off">
+<p id="history-status" role="status" hidden></p>
+<div id="history-list"></div>
+<button type="button" id="history-more" hidden>Carregar mais</button>
+</dialog>
 </body>
 </html>
 

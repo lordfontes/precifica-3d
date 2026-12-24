@@ -46,6 +46,16 @@ service cloud.firestore {
       allow read, delete: if isOwner(uid);
       allow create, update: if isOwner(uid) && payload() && privateData(kind, request.resource.data.data);
     }
+    match /users/{uid}/projects/{id} {
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['name', 'data', 'updatedAt', 'revision'])
+        && text(request.resource.data.revision)
+        && text(request.resource.data.name)
+        && request.resource.data.data is map
+        && request.resource.data.name == request.resource.data.data.name
+        && request.resource.data.updatedAt == request.time;
+    }
     match /users/{uid}/quotes/current {
       allow get: if isOwner(uid);
       allow create, update: if isOwner(uid)
