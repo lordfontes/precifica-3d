@@ -1,5 +1,5 @@
 import {calculate, defaults, groups} from './pricing.mjs';
-import {firebaseConfig} from './firebase-config.mjs';
+import {firebaseConfig} from './firebase-config.mjs?v=2';
 
 const get = id => document.getElementById(id);
 const make = tag => document.createElement(tag);
@@ -186,4 +186,5 @@ async function connectCloud() {
     return 'Sessão encerrada.';
   });
 }
+
 

@@ -1,6 +1,6 @@
-const version = 'precifica3d-v1';
-const assets = ['./', './index.html', './style.css', './app.mjs', './pricing.mjs',
-  './firebase-config.mjs', './icon.svg', './icon-192.png', './icon-512.png', './app.webmanifest'];
+const version = 'precifica3d-v2';
+const assets = ['./', './index.html', './style.css', './app.mjs?v=2', './pricing.mjs',
+  './firebase-config.mjs?v=2', './icon.svg', './icon-192.png', './icon-512.png', './app.webmanifest'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(version).then(cache => cache.addAll(assets)));
 });
@@ -22,3 +22,4 @@ self.addEventListener('fetch', event => {
     }
   }));
 });
+
