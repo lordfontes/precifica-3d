@@ -38,6 +38,7 @@ function materialCell(row, column, child) {
 }
 
 function updateMaterialCells(entry, source) {
+  entry.name.hidden = Boolean(source);
   const fromCatalog = catalogOptions.get('filaments')?.find(item => item.id === source?.id);
   const material = source?.material ?? fromCatalog?.material;
   for (const [key,cell] of Object.entries(entry.details)) cell.textContent = material?.[key] ?? '—';
@@ -484,5 +485,6 @@ async function connectCloud() {
     return 'Sessão encerrada.';
   });
 }
+
 
 
